@@ -93,7 +93,7 @@ local defaults = {
 			y = UIParent:GetHeight() * .4
 		},
 
-		roll_status = false,
+		roll_status = true,
 		track_all = false,
 		track_player_roll = false,
 		track_by_threshold = true,
@@ -266,9 +266,65 @@ local function UpdateGreedAndTransmog(frame)
 	end
 end
 
+-- Blizzard's bind confirm popup holds one roll, and a second one silently drops the first, which then times out as a pass (#101).
+local confirm_order, confirm_type, confirm_at = {}, {}, {}
+local confirm_shown, confirm_grace, confirm_blocked = nil, 0, false
+local confirm_watch = CreateFrame('Frame')
+confirm_watch:Hide()
+
+local function ForgetConfirm(id)
+	confirm_type[id] = nil
+	confirm_at[id] = nil
+	for i = #confirm_order, 1, -1 do
+		if confirm_order[i] == id then table.remove(confirm_order, i) end
+	end
+	if confirm_shown == id then confirm_shown = nil end
+end
+
+local function OtherExclusivePopup(dialog)
+	if dialog.exclusive and dialog.which ~= "CONFIRM_LOOT_ROLL" then confirm_blocked = true end
+end
+
+confirm_watch:SetScript('OnUpdate', function(self)
+	local dialog = StaticPopup_FindVisible("CONFIRM_LOOT_ROLL")
+	if dialog then
+		-- Read the roll the popup really shows every frame, so a decline is pinned on the right roll.
+		confirm_shown, confirm_grace = dialog.data, 0
+		return
+	end
+	if GetTime() < confirm_grace then return end
+	confirm_blocked = false
+	StaticPopup_ForEachShownDialog(OtherExclusivePopup)
+	-- Another exclusive popup closed ours, so that roll was replaced, not declined. Asking now would close that popup in turn.
+	if confirm_blocked then
+		confirm_shown = nil
+		return
+	end
+	-- Closed without a confirm while showing this roll, so the player declined it. A replaced roll is no longer the one shown, so it stays queued.
+	if confirm_shown then ForgetConfirm(confirm_shown) end
+	while confirm_order[1] do
+		local id = confirm_order[1]
+		if GetLootRollTimeLeft(id) > 0 then
+			confirm_shown = id
+			confirm_grace = GetTime() + 1
+			RollOnLoot(id, confirm_type[id])
+			return
+		end
+		ForgetConfirm(id)
+	end
+	self:Hide()
+end)
+
+hooksecurefunc("ConfirmLootRoll", ForgetConfirm)
+
 function addon:START_LOOT_ROLL(id, length, ongoing)
 	-- Clear any stale marker so a recycled id can't auto-confirm a later manual roll.
 	auto_rolled[id] = nil
+	-- A recycled id's old bind popup would answer the new item, but one from this frame is another addon rolling this one.
+	if ongoing ~= true and confirm_at[id] ~= GetTime() then
+		ForgetConfirm(id)
+		StaticPopup_Hide("CONFIRM_LOOT_ROLL", id)
+	end
 	local closed_at = closed_early[id]
 	closed_early[id] = nil
 	-- GetTime() holds still within a frame, so a cancel from earlier in this frame matches.
@@ -407,6 +463,9 @@ end
 function addon:CANCEL_LOOT_ROLL(id)
 	auto_rolled[id] = nil
 	pending_rolls[id] = nil
+	ForgetConfirm(id)
+	-- Blizzard's own roll frame closes the bind popup when its roll ends, and XLoot replaces that frame.
+	StaticPopup_Hide("CONFIRM_LOOT_ROLL", id)
 	local frame = rolls[id]
 	local live = frame and not frame.over and not frame.awaiting and not frame.rollended
 	-- Another addon can roll inside its own START_LOOT_ROLL handler, so this cancel can land before our bar exists.
@@ -425,6 +484,11 @@ end
 function addon:CANCEL_ALL_LOOT_ROLLS()
 	wipe(auto_rolled)
 	wipe(pending_rolls)
+	wipe(confirm_order)
+	wipe(confirm_type)
+	wipe(confirm_at)
+	confirm_shown = nil
+	StaticPopup_Hide("CONFIRM_LOOT_ROLL")
 	wipe(closed_early)
 	wipe(drop_to_roll)
 	for _, frame in pairs(rolls) do
@@ -447,9 +511,19 @@ end
 function addon:CONFIRM_LOOT_ROLL(rollid, rtypeid)
 	if auto_rolled[rollid] then
 		ConfirmLootRoll(rollid, rtypeid)
-		StaticPopup_Hide("CONFIRM_LOOT_ROLL")
+		StaticPopup_Hide("CONFIRM_LOOT_ROLL", rollid)
 		auto_rolled[rollid] = nil
+		-- This popup replaced the one on screen, so that roll still needs asking.
+		confirm_shown = nil
+		return
 	end
+	if not confirm_type[rollid] then
+		confirm_order[#confirm_order + 1] = rollid
+	end
+	confirm_type[rollid] = rtypeid
+	confirm_at[rollid] = GetTime()
+	confirm_shown = rollid
+	confirm_watch:Show()
 end
 
 function addon.ToggleAutoRollRule(link, rtypeid)
@@ -691,7 +765,8 @@ end
 
 function HoldForResult(frame)
 	frame.awaiting = true
-	frame.await_until = GetTime() + AWAIT_TIMEOUT
+	-- A roll is decided when its timer runs out at the latest, so the bar waits at most a minute past that for a result.
+	frame.await_until = frame.expires and math.min(GetTime() + AWAIT_TIMEOUT, frame.expires + 60) or GetTime() + AWAIT_TIMEOUT
 	HideRollButtons(frame)
 	frame.text_status:SetText(L.awaiting)
 	frame.text_status:SetTextColor(.7, .7, .7)
@@ -998,6 +1073,8 @@ do
 				end
 				return
 			end
+			-- A fresh choice replaces a queued bind confirm, so a later Pass is never re-asked as the old Greed.
+			ForgetConfirm(parent.rollid)
 			RollOnLoot(parent.rollid, self.roll_type or self.type)
 		end
 
@@ -1727,6 +1804,66 @@ end
 
 XLoot:SetSlashCommand('xlgd', XLootGroup.TestSettings)
 
+
+--@do-not-package@
+-- /xlgbop puts two pretend BoP rolls on the roll bars, so the #101 confirm queue can be tested without a group.
+do
+	local bop_tests, test_seq = {}, 0
+	local real_info, real_link, real_left, real_roll = GetLootRollItemInfo, GetLootRollItemLink, GetLootRollTimeLeft, RollOnLoot
+	local type_names = { [0] = PASS, [1] = NEED, [2] = GREED, [3] = ROLL_DISENCHANT or 'Disenchant', [4] = TRANSMOGRIFY or 'Transmog' }
+
+	local function finish(id, how)
+		local t = bop_tests[id]
+		if not t or t.done then return end
+		t.done = how
+		print(('XLoot /xlgbop: %s -> %s'):format(t.name, how))
+		if IS_RETAIL then addon:CANCEL_LOOT_ROLL(id) end
+	end
+
+	GetLootRollItemInfo = function(id)
+		local t = bop_tests[id]
+		if t then return [[Interface\Icons\INV_Misc_QuestionMark]], t.name, 1, 3, true, true, true, false, 0, 0, 0, 0, false end
+		return real_info(id)
+	end
+
+	GetLootRollItemLink = function(id)
+		if bop_tests[id] then return 'item:6948' end
+		return real_link(id)
+	end
+
+	GetLootRollTimeLeft = function(id)
+		local t = bop_tests[id]
+		if t then return t.done and 0 or math.max(0, (t.ends - GetTime()) * 1000) end
+		return real_left(id)
+	end
+
+	RollOnLoot = function(id, rtype)
+		local t = bop_tests[id]
+		if not t then return real_roll(id, rtype) end
+		if t.done then return end
+		if rtype == 0 then return finish(id, PASS) end
+		-- Stands in for the game: show the bind popup the way Blizzard's handler does, then run XLoot's handler.
+		local dialog = StaticPopup_Show('CONFIRM_LOOT_ROLL', t.name)
+		if dialog then dialog.data, dialog.data2 = id, rtype end
+		addon:CONFIRM_LOOT_ROLL(id, rtype)
+	end
+
+	hooksecurefunc('ConfirmLootRoll', function(id, rtype)
+		if bop_tests[id] then finish(id, (type_names[rtype] or tostring(rtype))..' (confirmed)') end
+	end)
+
+	XLoot:SetSlashCommand('xlgbop', function()
+		for _, letter in ipairs({ 'A', 'B' }) do
+			test_seq = test_seq + 1
+			local id = 2000000 + test_seq
+			bop_tests[id] = { name = 'Test BoP item '..letter..test_seq, ends = GetTime() + 60 }
+			C_Timer.After(60, function() finish(id, 'timed out, which the game records as a Pass') end)
+			addon:START_LOOT_ROLL(id, 60000)
+		end
+		print('XLoot /xlgbop: click Greed on both test bars quickly, then answer each popup that appears.')
+	end)
+end
+--@end-do-not-package@
 
 --@do-not-package@
 -- The pre-Legion *_ShowAlert globals are gone, so drive the modern alert-system objects directly.

@@ -26,7 +26,3 @@ tooltip.lua
 whatsnew.lua
 minimap.lua
 
-#@do-not-package@
-Modules\Modules.xml
-#@end-do-not-package@
-

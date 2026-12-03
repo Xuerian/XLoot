@@ -20,7 +20,6 @@ ignore:
   - README.md
   - CHANGELOG.md
   - .release_changelog.md
-  - Modules/Modules.xml
 
 move-folders:
   XLoot/Modules/Frame: XLoot_Frame

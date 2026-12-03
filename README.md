@@ -37,10 +37,11 @@ other addon.
   or click-through until Shift is held). When enabled it also hides Blizzard's own duplicate loot toast
   so you see only one. Off by default. **/xltd** previews it. Uses the Monitor's loot detection, so keep
   Monitor enabled for toasts.
-- **XLoot Group.** Need / Greed / Transmog / Pass roll frames with a timer. On retail the window now
-  **shows who rolled and who won** again: roll counts build on the buttons, then it names the winner in
-  their class color (or "Pass: All"), waiting for the result rather than vanishing the moment you choose
-  (the Classic flavors always had this). Optional roll-frame **highlight** (green upgrade, blue
+- **XLoot Group.** Need / Greed / Transmog / Pass roll frames with a timer. On retail and WoW Forever the
+  window **shows who rolled and who won**: roll counts build on the buttons, then it names the winner in
+  their class color (or "Pass: All"), waiting for the result rather than vanishing the moment you choose.
+  On by default. Turn it off under **/xloot → Group Loot → What rolls to show → Show roll results**. The
+  Classic flavors always show the counts, with no setting. Optional roll-frame **highlight** (green upgrade, blue
   uncollected appearance), **per-item auto-roll** rules set by Shift-clicking a roll button, and an
   **urgent timer** that reddens as the roll runs out.
 - **XLoot Master.** A configurable master-looter interface: assign loot from a right-click menu, with
@@ -71,7 +72,8 @@ Disable XLoot Frame / Monitor / Toast / Group / Master individually in the AddOn
 
 After an update, XLoot can show a short **What's New** summary, as a popup, a quiet clickable chat link,
 or nothing at all (your choice under **/xloot → After an update**). New features ship **off by default**,
-so an update never changes how your looting behaves until you turn something on.
+so an update rarely changes how your looting behaves until you turn something on. When an update does turn something
+on by default, its What's New entry says so.
 
 ## Installing
 

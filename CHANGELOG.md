@@ -6,6 +6,31 @@ history lives in the original project's git tags.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [12.26.0] - 2026-12-02
+
+### Improvements
+- **Roll results are now on by default on retail and WoW Forever.** "Show roll results" puts the roll counts on the Need,
+  Greed, Transmog and Pass buttons as your group rolls, lists who picked a button when you hover it, and keeps the
+  roll window up after you roll until it can name the winner. It used to start off, and players looking for the
+  counts could not find the switch, while the Classic flavors have always shown them with no setting. So now retail
+  and WoW Forever show them from the start too. Sorry to everyone who had turned it off. XLoot's saved settings leave
+  out anything left at its default, so there was no way to tell a switch you turned off from one you never touched.
+  To turn it off again, uncheck Group Loot > What rolls to show > Show roll results, once per profile if you use more
+  than one. Reported by robinniederdellmann.
+
+### Bug Fixes
+- **Rolling on two bind-on-pickup items at once no longer loses one.** If you rolled on a second bind-on-pickup item
+  before confirming the first one's "will bind it to you" popup, the game moved the popup on to the second item and
+  dropped the first without a word, so the first roll timed out as a pass. XLoot now brings the popup back for each
+  roll that was skipped, one at a time, once you answer the one on screen. If you cancel a popup, XLoot does not ask
+  about that roll again, and it waits for any popup it would close to go away before it asks. On retail and WoW
+  Forever, the popup for a roll that has ended now closes too, as it does with Blizzard's own roll window. Reported by
+  ucansayuri.
+
+### Known Issues
+- On WoW Forever, a profile you pick for a character on XLoot's Profile page can go back to Default after a reload or
+  a restart. It is not fixed in this release and is being worked on next.
+
 ## [12.25.0] - 2026-11-26
 
 ### Features

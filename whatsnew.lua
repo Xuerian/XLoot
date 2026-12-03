@@ -6,6 +6,24 @@ local XLoot = select(2, ...)
 -- Newest first. Array order is the display order, so we never sort version strings.
 local updates = {
 	{
+		version = "12.26.0",
+		date = "2026-12-02",
+		notes = "On retail and WoW Forever, this update turns one existing setting on for everyone. The first item below says why, and how to turn it off.",
+		changes = {
+			{
+				label = "Roll results now start on",
+				type = "improvement",
+				option = "Group Loot > What rolls to show",
+				description = "Show roll results is now on by default on retail and WoW Forever. It puts the roll counts on the Need, Greed, Transmog and Pass buttons as your group rolls, lists who picked a button when you hover it, and keeps the roll window up after you roll until it can name the winner. It used to start off, and players looking for the counts could not find the switch, while the Classic flavors have always shown them with no setting. So now retail and WoW Forever show them from the start too. Sorry to everyone who had turned it off. XLoot's saved settings leave out anything left at its default, so there was no way to tell a switch you turned off from one you never touched. To turn it off again, uncheck Show roll results, once per profile if you use more than one. Try /xlgd to preview. Reported by robinniederdellmann.",
+			},
+			{
+				label = "Two bind-on-pickup rolls at once",
+				type = "bugfix",
+				description = "If you rolled on a second bind-on-pickup item before confirming the first one's \"will bind it to you\" popup, the game dropped the first one without a word and it timed out as a pass. XLoot now brings the popup back for each roll that was skipped, one at a time, once you answer the one on screen. Reported by ucansayuri.",
+			},
+		},
+	},
+	{
 		version = "12.25.0",
 		date = "2026-11-26",
 		changes = {
