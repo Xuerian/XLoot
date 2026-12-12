@@ -6,6 +6,33 @@ history lives in the original project's git tags.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [12.26.1] - 2026-12-12
+
+### Bug Fixes
+- **Roll bars no longer vanish right after you roll.** With "Show roll results" on, on retail and WoW Forever, a roll
+  bar stays up after you roll and shows the winner once the roll is decided. But when you were the first in your group
+  to roll, the bar often closed the moment you clicked Greed, Transmog or Pass, and never showed the winner. XLoot kept
+  the bar up after a Greed, Transmog or Pass only if it had already found that item in the game's loot history, and it
+  only looked when someone's roll came in, so your own roll could close the bar first. The bar had closed this way
+  since "Show roll results" was added in 12.13.0. XLoot now also looks for the item when the roll starts, when the
+  game lists new loot, and when you roll. While it waits, the bar shows "Rolling...". If it has not found the item
+  within 10 seconds of your roll, the bar closes. Reported by Cheytac.
+- **A new roll bar no longer picks up an earlier roll on the same item before you roll on it.** With "Show roll
+  results" on, on retail and WoW Forever, a new roll bar could pick up an earlier roll on the same item that you had
+  already rolled on and that was still being decided, for example when the earlier roll's bar had already closed. The
+  new bar showed that earlier roll's counts, and when that roll ended it showed that roll's winner and closed, so you
+  could not roll on the new item from it. A bar drawn again after a /reload or a login, for a roll already under way,
+  can still do this.
+
+### Improvements
+- With "Show roll results" on, clicking a roll button on the Group Loot preview bars ("Click to test settings", or
+  `/xlgd`) on retail and WoW Forever no longer closes the bar right away. It shows "Rolling..." until the preview's
+  result comes in, the way a real roll waits for its winner.
+
+### Known Issues
+- On WoW Forever, a profile you pick for a character on XLoot's Profile page can go back to Default after a reload or
+  a restart. It is not fixed in this release and is being worked on next.
+
 ## [12.26.0] - 2026-12-02
 
 ### Improvements

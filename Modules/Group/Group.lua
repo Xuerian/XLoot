@@ -16,16 +16,21 @@ local HistoryGetPlayerInfo = C_LootHistory and C_LootHistory.GetPlayerInfo
 local HistoryGetNumItems = C_LootHistory and C_LootHistory.GetNumItems
 -- Retail only, added in 10.1.0. Nil on Classic.
 local HistoryGetSortedInfoForDrop = C_LootHistory and C_LootHistory.GetSortedInfoForDrop
+local HistoryGetAllEncounterInfos = C_LootHistory and C_LootHistory.GetAllEncounterInfos
+local HistoryGetSortedDropsForEncounter = C_LootHistory and C_LootHistory.GetSortedDropsForEncounter
+local HistoryGetTime = C_LootHistory and C_LootHistory.GetLootHistoryTime
 local CanEquipItem, IsPawnUpgrade, FancyPlayerName, SafeSetFont = XLoot.CanEquipItem, XLoot.IsPawnUpgrade, XLoot.FancyPlayerName, XLoot.SafeSetFont
 local IsIlvlUpgrade, IsNewAppearance, TimeFractionColor = XLoot.IsIlvlUpgrade, XLoot.IsNewAppearance, XLoot.TimeFractionColor
 local Skin = XLoot.Skin
 local RollFramePrototype, FitRoll
 -- Defined in the retail roll-status block, used above it.
-local HoldForResult
+local HoldForResult, MatchOpenDrops
 local AWAIT_TIMEOUT = 360 -- seconds, past the longest retail roll window
+local BIND_GRACE = 10
 
 local BUILD_NUMBER = select(4, GetBuildInfo())
 local IS_RETAIL = XLoot.IS_RETAIL_ENGINE
+local HAS_DROP_HISTORY = IS_RETAIL and HistoryGetSortedInfoForDrop and true or false
 local BUILD_HAS_DISENCHANT = not IS_RETAIL and BUILD_NUMBER >= 30300
 local HAS_TRANSMOG = IS_RETAIL
 local GetAtlasInfo = C_Texture and C_Texture.GetAtlasInfo
@@ -397,6 +402,8 @@ function addon:START_LOOT_ROLL(id, length, ongoing)
 	frame.roll_infos = nil
 	frame.awaiting = nil
 	frame.await_until = nil
+	frame.bind_until = nil
+	frame.redrawn = ongoing == true
 
 	frame.need:Show()
 	frame.greed:Show()
@@ -456,6 +463,8 @@ function addon:START_LOOT_ROLL(id, length, ongoing)
 	bar:SetMinMaxValues(0, length)
 	bar:SetValue(start)
 
+	-- The history can list this drop before the roll starts, and no other roll may come in to trigger a drop update before this player's.
+	if opt.roll_status and HAS_DROP_HISTORY then MatchOpenDrops() end
 
 	return frame
 end
@@ -472,9 +481,14 @@ function addon:CANCEL_LOOT_ROLL(id)
 	if not live and GetLootRollTimeLeft(id) > 0 then closed_early[id] = GetTime() end
 	-- An over frame is owned by the fader, and popping it here would strand a stale expiry on the recycled frame.
 	if frame and not frame.over then
-		-- Retail cancels the roll the moment you choose but names the winner much later.
-		if opt.roll_status and frame.drop_key then
-			if not frame.awaiting then HoldForResult(frame) end
+		-- Retail cancels any roll but Need the moment you choose, and names the winner much later.
+		if opt.roll_status and HAS_DROP_HISTORY then
+			if not frame.awaiting then
+				HoldForResult(frame)
+				if not frame.drop_key then MatchOpenDrops(nil, frame) end
+				-- A drop can outlast its encounter's window, so a bar that just rolled looks past it before giving up.
+				if not frame.drop_key then MatchOpenDrops(nil, frame, true) end
+			end
 		else
 			anchor:Pop(frame)
 		end
@@ -714,6 +728,8 @@ do
 	end
 end
 
+local NO_ROLL = Enum and Enum.EncounterLootDropRollState and Enum.EncounterLootDropRollState.NoRoll
+
 local function DropKey(encounterID, lootListID)
 	return (encounterID or 0) * 100000 + (lootListID or 0)
 end
@@ -725,7 +741,7 @@ end
 
 -- rollID and lootListID are unrelated ID spaces with no bridge, so drops join by item link.
 -- Without bind a completed drop is never bound fresh, so a late winner cannot attach to an unrelated new roll.
-local function ResolveRetailFrame(encounterID, lootListID, link, bind)
+local function ResolveRetailFrame(encounterID, lootListID, link, bind, player_state, only)
 	local key = DropKey(encounterID, lootListID)
 	local cached = drop_to_roll[key]
 	if cached and rolls[cached.rollid] == cached then
@@ -734,10 +750,15 @@ local function ResolveRetailFrame(encounterID, lootListID, link, bind)
 	if not bind then return nil end
 	local want = DropItemID(link)
 	if not want then return nil end
+	-- Only a held bar or one drawn mid-roll (a reload redraws rolls already answered) can own a drop the player already rolled on.
+	local rolled = NO_ROLL and player_state and not (issecret and issecret(player_state)) and player_state ~= NO_ROLL
 	-- Oldest match first so duplicate identical drops bind FIFO, and never rebind a completed frame.
 	local best
 	for id, frame in pairs(rolls) do
-		if not frame.drop_key and not frame.over and DropItemID(frame.link) == want and (not best or id < best.rollid) then
+		-- /xlgd bars show real items, so a real drop of the same item must never bind to one.
+		if not frame.drop_key and not frame.over and not (FakeHistory and FakeHistory.rolls[id]) and (not only or frame == only)
+			and (frame.awaiting or frame.redrawn or not rolled)
+			and DropItemID(frame.link) == want and (not best or id < best.rollid) then
 			best = frame
 		end
 	end
@@ -767,6 +788,8 @@ function HoldForResult(frame)
 	frame.awaiting = true
 	-- A roll is decided when its timer runs out at the latest, so the bar waits at most a minute past that for a result.
 	frame.await_until = frame.expires and math.min(GetTime() + AWAIT_TIMEOUT, frame.expires + 60) or GetTime() + AWAIT_TIMEOUT
+	-- A first roller's own history update can land after the roll closes, so an unmatched bar gets a short wait for it.
+	frame.bind_until = GetTime() + BIND_GRACE
 	HideRollButtons(frame)
 	frame.text_status:SetText(L.awaiting)
 	frame.text_status:SetTextColor(.7, .7, .7)
@@ -823,12 +846,12 @@ local function ShowRollCounts(frame)
 end
 
 -- Split out so the /xlgd harness can drive a preview without toggling the option on.
-local function ProcessRetailDrop(encounterID, lootListID)
+local function ProcessRetailDrop(encounterID, lootListID, only)
 	if not HistoryGetSortedInfoForDrop then return end
 	local drop = HistoryGetSortedInfoForDrop(encounterID, lootListID)
 	if not drop then return end
 	local completed = drop.winner or drop.allPassed
-	local frame = ResolveRetailFrame(encounterID, lootListID, drop.itemHyperlink, not completed)
+	local frame = ResolveRetailFrame(encounterID, lootListID, drop.itemHyperlink, not completed, drop.playerRollState, only)
 	if not frame or frame.over then return end
 	frame.roll_infos = drop.rollInfos
 
@@ -859,9 +882,40 @@ local function ProcessRetailDrop(encounterID, lootListID)
 	end
 end
 
+-- Blizzard lists a new drop with an encounter update and sends drop updates only as rolls come in.
+function MatchOpenDrops(encounterID, frame, any_window)
+	local want = frame and DropItemID(frame.link)
+	if frame and not want then return end
+	local encounters = HistoryGetAllEncounterInfos and HistoryGetSortedDropsForEncounter and HistoryGetAllEncounterInfos()
+	if not encounters then return end
+	local now = HistoryGetTime and HistoryGetTime()
+	for i = 1, #encounters do
+		local info = encounters[i]
+		local enc = info.encounterID
+		-- An encounter past its roll window holds only leftover drops, which would tie a bar to another roll's result.
+		local closed = not any_window and now and info.duration > 0 and now - info.startTime > info.duration + BIND_GRACE
+		if enc and (not encounterID or enc == encounterID) and not closed then
+			local drops = HistoryGetSortedDropsForEncounter(enc)
+			for j = 1, drops and #drops or 0 do
+				local drop = drops[j]
+				local key = drop.lootListKey or drop.lootListID
+				if key and not (drop.winner or drop.allPassed) and (not want or DropItemID(drop.itemHyperlink) == want) then
+					ProcessRetailDrop(enc, key, any_window and frame or nil)
+				end
+			end
+		end
+	end
+end
+
 function addon:LOOT_HISTORY_UPDATE_DROP(encounterID, lootListID)
 	if opt.roll_status then
 		ProcessRetailDrop(encounterID, lootListID)
+	end
+end
+
+function addon.LOOT_HISTORY_UPDATE_ENCOUNTER(_, encounterID)
+	if opt.roll_status then
+		MatchOpenDrops(encounterID)
 	end
 end
 
@@ -878,9 +932,11 @@ function addon:UpdateRetailStatusEvents()
 	if not IS_RETAIL or not HistoryGetSortedInfoForDrop then return end
 	if opt.roll_status then
 		eframe:RegisterEvent('LOOT_HISTORY_UPDATE_DROP')
+		eframe:RegisterEvent('LOOT_HISTORY_UPDATE_ENCOUNTER')
 		eframe:RegisterEvent('LOOT_HISTORY_CLEAR_HISTORY')
 	else
 		eframe:UnregisterEvent('LOOT_HISTORY_UPDATE_DROP')
+		eframe:UnregisterEvent('LOOT_HISTORY_UPDATE_ENCOUNTER')
 		eframe:UnregisterEvent('LOOT_HISTORY_CLEAR_HISTORY')
 		-- No result can arrive once the events are gone, so held bars would sit until they time out.
 		for _, frame in pairs(rolls) do
@@ -1329,12 +1385,12 @@ do
 			return
 		end
 		local time = GetTime()
-		-- The timeout is the only way out of a held bar if a result never lands.
+		-- These timeouts close a held bar whose result never lands.
 		if parent.awaiting then
 			self.spark:Hide()
 			self:SetValue(0)
 			parent.text_time:SetText()
-			if time > (parent.await_until or 0) then
+			if time > (parent.await_until or 0) or (not parent.drop_key and time > (parent.bind_until or 0)) then
 				anchor:Pop(parent)
 			end
 			return
@@ -1342,8 +1398,10 @@ do
 		local status, result = pcall(GetLootRollTimeLeft, parent.rollid)
 		if not status or result == 0 then
 			-- Rolling closes the local roll, so a Need with no cancel event lands here.
-			if opt.roll_status and parent.drop_key then
+			if opt.roll_status and HAS_DROP_HISTORY then
 				HoldForResult(parent)
+				if not parent.drop_key then MatchOpenDrops(nil, parent) end
+				if not parent.drop_key then MatchOpenDrops(nil, parent, true) end
 				return
 			end
 			local ended = parent.rollended
@@ -1395,6 +1453,8 @@ do
 		if FakeHistory then
 			FakeHistory.rolls[self.rollid] = nil
 			FakeHistory.links[self.rollid] = nil
+			FakeHistory.closed[self.rollid] = nil
+			FakeHistory.late[self.rollid] = nil
 			-- Fake entries shadow real history by index, so once no fake roll is live they all have to go.
 			if not next(FakeHistory.rolls) then
 				wipe(FakeHistory.items)
@@ -1627,7 +1687,9 @@ local init, tests, links, StartFakeRoll = false, {}, {}, nil
 
 local deframe = CreateFrame('Frame')
 
-function XLootGroup.TestSettings()
+function XLootGroup.TestSettings(msg)
+	-- "/xlgd late" holds back history until after the click, the way a first roller sees it.
+	local late = IS_RETAIL and type(msg) == 'string' and msg:lower():match('^%s*late%s*$') ~= nil
 	local schedule = {}
 	local type_index = { 'need', 'greed', 'disenchant', [0] = 'pass' }
 	if not init then
@@ -1653,7 +1715,9 @@ function XLootGroup.TestSettings()
 			rolls = {},
 			links = {},
 			items = {},
-			drops = {}
+			drops = {},
+			closed = {},
+			late = {}
 		}
 
 		local function after(seconds, func, target, ...)
@@ -1691,7 +1755,7 @@ function XLootGroup.TestSettings()
 		end
 
 		function GetLootRollTimeLeft(id)
-			if FakeHistory.rolls[id] then return 1 end
+			if FakeHistory.rolls[id] then return FakeHistory.closed[id] and 0 or 1 end
 			return _GetLootRollTimeLeft(id)
 		end
 
@@ -1700,8 +1764,13 @@ function XLootGroup.TestSettings()
 				return _RollOnLoot(rollid, rtypeid)
 			end
 			if IS_RETAIL then
-				local frame = rolls[rollid]
-				if frame then anchor:Pop(frame) end
+				if FakeHistory.closed[rollid] then return end
+				-- The game cancels every choice but Need, which only zeroes the time left.
+				FakeHistory.closed[rollid] = true
+				if rtypeid ~= 1 then addon:CANCEL_LOOT_ROLL(rollid) end
+				local arrive = FakeHistory.late[rollid]
+				FakeHistory.late[rollid] = nil
+				if arrive then arrive(rtypeid) end
 				return
 			end
 			FakeHistory.items[1].players[1][3] = rtypeid
@@ -1731,7 +1800,7 @@ function XLootGroup.TestSettings()
 			return _HistoryGetSortedInfoForDrop and _HistoryGetSortedInfoForDrop(encounterID, lootListID)
 		end
 
-		function StartFakeRoll(item, variant)
+		function StartFakeRoll(item, variant, delayed)
 			local fake = {}
 
 			local iname, ilink, iquality, _, _, _, _, _, _, itex = GetItemInfo(item[1])
@@ -1771,11 +1840,34 @@ function XLootGroup.TestSettings()
 					local enc, list = 88888, rollid
 					local key = DropKey(enc, list)
 					local drop = { lootListID = list, itemHyperlink = ilink, rollInfos = {}, allPassed = false }
+					local infos = drop.rollInfos
+					if delayed then
+						-- Every third bar never gets an update, so it shows the unmatched bar closing after its short wait.
+						FakeHistory.late[rollid] = variant % 3 ~= 0 and function(rtypeid)
+							local mine = ({ [0] = S.Pass, [1] = S.NeedMainSpec, [2] = S.Greed, [4] = S.Transmog })[rtypeid] or S.Greed
+							local me = { playerName = UnitName("player"), playerClass = select(2, UnitClass('player')), state = mine, roll = rtypeid ~= 0 and 71 or nil, isSelf = true }
+							local rival = { playerName = 'Player2', playerClass = 'PRIEST', state = rtypeid == 0 and S.Greed or mine, roll = 88, isSelf = false }
+							local winner = variant % 2 == 0 and rtypeid ~= 0 and me or rival
+							after(2, function()
+								-- Binds by hand rather than by link, so this fake drop can never reach a real bar.
+								if rolls[rollid] ~= fake_frame or fake_frame.over then return end
+								FakeHistory.drops[key] = drop
+								fake_frame.drop_key = key
+								drop_to_roll[key] = fake_frame
+								infos[#infos+1] = me
+							end, updated, enc, list)
+							after(4, function() infos[#infos+1] = rival end, updated, enc, list)
+							after(6, function()
+								winner.isWinner = true
+								drop.winner = winner
+							end, updated, enc, list)
+						end or nil
+						return
+					end
 					FakeHistory.drops[key] = drop
 					-- Bind up front so the fake drop resolves by cache and never scans real bars.
 					fake_frame.drop_key = key
 					drop_to_roll[key] = fake_frame
-					local infos = drop.rollInfos
 					if variant % 3 == 0 then
 						after(3, function() infos[#infos+1] = { playerName = 'Player1', playerClass = 'MAGE', state = S.Pass } end, updated, enc, list)
 						after(5, function() infos[#infos+1] = { playerName = 'Player2', playerClass = 'PRIEST', state = S.Pass } end, updated, enc, list)
@@ -1798,7 +1890,7 @@ function XLootGroup.TestSettings()
 
 	end
 	for i, item in ipairs(PreviewLoot()) do
-		StartFakeRoll(item, i)
+		StartFakeRoll(item, i, late)
 	end
 end
 
