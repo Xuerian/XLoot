@@ -6,6 +6,24 @@ history lives in the original project's git tags.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [12.26.2] - 2026-12-16
+
+### Bug Fixes
+- **A profile picked for a character on WoW Forever now stays picked.** On WoW Forever, a profile picked for a
+  character on XLoot's Profile page could go back to Default after a reload or a restart. It happened when another
+  addon that loads after XLoot carried a newer copy of AceDB, the library that keeps XLoot's profiles, because the
+  newer copy saved the pick under a different name for the character than the one XLoot's own copy read it back from.
+  XLoot now carries that newer AceDB itself. A character whose pick was saved only under the old name keeps it, since
+  XLoot copies it across the first time it loads. Reported by flep.
+
+### Improvements
+- Profile names are now limited to 50 characters, the limit the newer AceDB sets. The New box on the Profile page says
+  so, and the Import window says so if the new profile name is too long. Before, a longer name in either one could stop
+  with a Lua error if another addon had loaded the newer AceDB. The name the Import window suggests always fits. The New
+  box and the profile lists on the Profile page are wider, so more of a long name shows. A character set to a profile
+  whose name is longer than 50 characters goes back to Default, and that profile no longer shows under Existing
+  Profiles. Its settings can still be copied into the current profile with Copy From.
+
 ## [12.26.1] - 2026-12-12
 
 ### Bug Fixes

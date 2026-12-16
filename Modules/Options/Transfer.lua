@@ -548,7 +548,9 @@ local function OnImportText(_, _, text)
 	import_status:SetText(L.import_summary:format(GameName(payload.game), source, changes))
 	local typed = strtrim(import_name:GetText() or "")
 	if typed == "" or typed == suggested then
-		suggested = UniqueName(("%s (%s)"):format(source, GameName(payload.game)))
+		-- Leaves room for UniqueName's number inside the 50-character profile name limit.
+		local game = (" (%s)"):format(GameName(payload.game))
+		suggested = UniqueName(Shorten(source, 46 - strlenutf8(game))..game)
 		import_name:SetText(suggested)
 	end
 end
@@ -595,6 +597,8 @@ function addon.ShowImport()
 			local name = strtrim(import_name:GetText() or "")
 			if name == "" then
 				import_status:SetText(Warn(L.import_name_missing))
+			elseif not XLoot.IsValidProfileName(name) then
+				import_status:SetText(Warn(L.import_name_long))
 			elseif ProfileExists(name) then
 				import_status:SetText(Warn(L.import_name_taken:format(name)))
 			elseif pending then
@@ -630,6 +634,17 @@ end
 function addon.ProfileOptions()
 	local base = LibStub("AceDBOptions-3.0"):GetOptionsTable(XLoot.db)
 	local args = Copy(base.args)
+	-- AceDB v40 errors in SetProfile on a blank name or one over 50 characters, so choose hides those. copyfrom and delete keep them.
+	args.choose = Copy(args.choose)
+	args.choose.values = function(info)
+		local list = base.handler:ListProfiles(info)
+		for name in pairs(list) do
+			if not XLoot.IsValidProfileName(name) then
+				list[name] = nil
+			end
+		end
+		return list
+	end
 	local hidden = not Encoding
 	args.transfer = { type = "header", name = L.profile_transfer, order = 90, hidden = hidden }
 	args.export = { type = "execute", name = L.profile_export, desc = L.profile_export_desc, order = 91, hidden = hidden, func = addon.ShowExport }

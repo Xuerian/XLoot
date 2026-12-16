@@ -219,8 +219,40 @@ function XLoot:ProfileChanged()
 	self:ApplyOptions(true)
 end
 
+-- AceDB-3.0 v40 refuses any other name in SetProfile.
+function XLoot.IsValidProfileName(name)
+	if type(name) ~= "string" or name:find("^ *$") then
+		return false
+	end
+	return strlenutf8(name) <= 50
+end
+
+-- AceDB v35 and older keyed a Forever character by UnitName and realm, and v38 and later by full name.
+local function OldForeverPick()
+	if not (RegionalUniqueNamesEnabled and RegionalUniqueNamesEnabled()) then
+		return
+	end
+	local picks = type(XLootADB) == "table" and XLootADB.profileKeys
+	if type(picks) ~= "table" then
+		return
+	end
+	local pick = picks[UnitName("player").." - "..GetRealmName()]
+	if not XLoot.IsValidProfileName(pick) then
+		return
+	end
+	local had = {}
+	for key in pairs(picks) do
+		had[key] = true
+	end
+	return pick, had
+end
+
 function XLoot:OnInitialize()
+	local old_pick, had_keys = OldForeverPick()
 	self.db = LibStub("AceDB-3.0"):New("XLootADB", defaults, true)
+	if old_pick and not had_keys[self.db.keys.char] then
+		self.db:SetProfile(old_pick)
+	end
 	self.opt = self.db.profile
 	self.db.RegisterCallback(self, "OnProfileChanged", "ProfileChanged")
 	self.db.RegisterCallback(self, "OnProfileCopied", "ProfileChanged")
