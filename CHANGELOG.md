@@ -6,6 +6,11 @@ history lives in the original project's git tags.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [12.26.3] - 2026-12-17
+
+### Improvements
+- Updated the supported game versions for retail patch 12.1.7 and the upcoming 12.2.0.
+
 ## [12.26.2] - 2026-12-16
 
 ### Bug Fixes

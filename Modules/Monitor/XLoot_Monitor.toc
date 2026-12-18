@@ -1,4 +1,4 @@
-## Interface: 11509, 16001, 20506, 50504, 120105, 120100, 120007
+## Interface: 11509, 16001, 20506, 50504, 120200, 120107, 120105
 ## Title: XLoot Monitor
 ## Notes: A graphical presentation of items looted by yourself and your group
 ## Version: @project-version@
