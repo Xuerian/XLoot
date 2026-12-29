@@ -61,6 +61,22 @@ local function Handler(text)
 	end
 end
 
+-- A "You receive" line that carries another player's GUID is that player's loot, not ours.
+local other_looter
+local function OtherLooter(name, guid)
+	local mine = UnitGUID("player")
+	if issecret and (issecret(name) or issecret(guid) or issecret(mine)) then return end
+	if mine and type(guid) == "string" and guid:match("^Player%-") and guid ~= mine then
+		return name and name ~= "" and name or UNKNOWN
+	end
+end
+
+local function LootHandler(text, name, ...)
+	other_looter = OtherLooter(name, (select(10, ...)))
+	Handler(text)
+	other_looter = nil
+end
+
 -- Whitelist-only - never route SYSTEM through Handler (LOOT_MONEY inverts to "(.-) loots (.-)" and would cross-match arbitrary system spam).
 local function SystemHandler(text)
 	if issecret and issecret(text) then return end
@@ -89,7 +105,7 @@ local function event(e, func)
 	events[e] = func
 end
 
-event("CHAT_MSG_LOOT", Handler)
+event("CHAT_MSG_LOOT", LootHandler)
 event("CHAT_MSG_MONEY", Handler)
 event("CHAT_MSG_CURRENCY", Handler)
 event("CHAT_MSG_SYSTEM", SystemHandler)
@@ -108,7 +124,7 @@ do
 	end
 
 	local function loot_self(what, num)
-		trigger_loot('item', player, what, num or 1)
+		trigger_loot('item', other_looter or player, what, num or 1)
 	end
 
 	local function coin(who, str)
@@ -312,6 +328,17 @@ XLoot:SetSlashCommand("xe", function(msg)
 		Handler((LOOT_ITEM_SELF):format(select(2, GetItemInfo(items[random(1, #items)][1]))))
 	end
 	Handler((YOU_LOOT_MONEY):format("1 Gold, 2 Silver, 3 Copper"))
+end)
+
+XLoot:SetSlashCommand("xeother", function(msg)
+	local link = msg:match("|c.*|r") or GetInventoryItemLink("player", 16)
+	if not link then
+		print("XLoot: equip a weapon or shift-click an item after /xeother")
+		return
+	end
+	local text = LOOT_ITEM_SELF:format(link)
+	LootHandler(text, UnitName("player"), "", "", "", "", 0, 0, "", 0, 0, UnitGUID("player"))
+	LootHandler(text, "Bob Smith", "", "", "", "", 0, 0, "", 0, 0, "Player-1-00000001")
 end)
 
 XLoot:SetSlashCommand("xesys", function(msg)

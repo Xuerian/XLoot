@@ -744,6 +744,7 @@ function addon:OnEnable()
 			{ "details", "group", {
 				{ "rightclick_dismiss", width = "double" },
 				{ "show_totals", width = "double" },
+				{ "include_bank", requires = "show_totals" },
 				{ "use_altoholic", requires = "show_totals" },
 				{ "totals_delay", "range", 0.1, 1.0, 0.1 },
 				{ "name_width", "range", 25, 200, 5 },

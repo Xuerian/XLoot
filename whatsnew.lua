@@ -6,6 +6,29 @@ local XLoot = select(2, ...)
 -- Newest first. Array order is the display order, so we never sort version strings.
 local updates = {
 	{
+		version = "12.27.0",
+		date = "2026-12-28",
+		changes = {
+			{
+				label = "Count your bank in item totals",
+				type = "feature",
+				option = "Loot Monitor > Details",
+				description = "With Show total items in inventory on, the new Include bank option adds the items in this character's bank to the count. It works without any other addon, and does not count the warband bank. If you use Altoholic, also turn off All characters (Altoholic), or its total shows instead. Off by default. Suggested by theAnton81.",
+			},
+			{
+				label = "A clearer name for the Altoholic option",
+				type = "improvement",
+				option = "Loot Monitor > Details",
+				description = "Include bank (Altoholic) is now called All characters (Altoholic), because it has always shown Altoholic's total for all of your characters. It works as before and keeps your setting. If you use Altoholic and want the count for this character only, turn it off, and turn on Include bank if you want the bank counted too.",
+			},
+			{
+				label = "A safeguard against loot toasts for other players' items",
+				type = "improvement",
+				description = "If the game sends a \"You receive loot\" line that carries another player's ID, XLoot no longer shows a loot toast for it, and the Loot Monitor treats the item as that player's loot, under their name and with the quality threshold for other players' items. This follows a report from wheatbread about loot master awards on WoW Forever. We have not been able to test this in a group or confirm the cause, so this may not fix it. Please tell us if it still happens.",
+			},
+		},
+	},
+	{
 		version = "12.26.0",
 		date = "2026-12-02",
 		notes = "On retail and WoW Forever, this update turns one existing setting on for everyone. The first item below says why, and how to turn it off.",

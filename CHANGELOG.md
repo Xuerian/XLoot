@@ -6,6 +6,25 @@ history lives in the original project's git tags.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [12.27.0] - 2026-12-28
+
+### Features
+- **Count your bank in the Loot Monitor's item totals.** With "Show total items in inventory" on, the new "Include bank"
+  option in Loot Monitor > Details adds the items in this character's bank to the count. It works without any other
+  addon, and does not count the warband bank. If you use Altoholic, also turn off "All characters (Altoholic)", or its
+  total shows instead. Off by default. Suggested by theAnton81.
+
+### Improvements
+- The old "Include bank (Altoholic)" option is now called "All characters (Altoholic)", because that is what it has
+  always shown: Altoholic's total for all of your characters, not just the one you are on. It works as before and keeps
+  your setting. If you use Altoholic and want the count for this character only, turn it off, and turn on "Include
+  bank" if you want the bank counted too. Both options now have a tooltip.
+- **A safeguard against loot toasts for other players' items.** wheatbread reported that on WoW Forever, a loot toast
+  says you received the item each time the loot master awards one to someone else. We have not been able to test this in
+  a group or confirm the cause, so this may not fix it. XLoot now checks the player ID the game sends with each "You
+  receive loot" line. If it belongs to another player, XLoot shows no loot toast, and the Loot Monitor treats the item
+  as that player's loot, under their name and with the quality threshold for other players' items.
+
 ## [12.26.3] - 2026-12-17
 
 ### Improvements

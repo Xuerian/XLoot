@@ -50,6 +50,7 @@ local defaults = {
 
 		show_totals = false,
 		totals_delay = 0.5,
+		include_bank = false,
 		use_altoholic = true,
 		show_ilvl = false,
 
@@ -396,7 +397,7 @@ function addon.EframeUpdate(self, elapsed)
 				if opt.use_altoholic and Altoholic then
 					total = Altoholic:GetItemCount(Altoholic:GetIDFromLink(row.item))
 				else
-					total = C_Item.GetItemCount(row.item)
+					total = C_Item.GetItemCount(row.item, opt.include_bank, false, opt.include_bank)
 				end
 				if total and total > 1 then
 					row.total:SetText(numberize(total))
