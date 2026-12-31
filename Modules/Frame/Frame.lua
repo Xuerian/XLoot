@@ -174,7 +174,7 @@ local defaults = {
 
 		autoloot_gear_quality = 0, -- Quality 0 - 6, Poor - Artifact
 		autoloot_gear_minlevel = 0,
-		autoloot_value_minprice = 0, -- Gold, sellPrice is copper (x10000)
+		autoloot_value_minprice = '0', -- Price string (e.g. '1g50s0c') or gold integer; sellPrice is copper
 		autoloot_quality_min = 2, -- Quality 0 - 6, inert until the 'quality' when-state leaves 'never'
 
 		speedy_autoloot = false,
@@ -1267,6 +1267,60 @@ function XLootFrame:RemoveFromAutolootList(name)
 	NotifyOptions()
 end
 
+-- Accepts granular g/s/c thresholds (e.g. '1g50s0c', '25s', '1g25c', '20c') and legacy plain gold integers.
+-- Returns total copper, or nil and an error code ('format' or 'range').
+function XLootFrame.ParseAutolootPrice(value)
+	if type(value) == 'number' then
+		if value >= 0 and value ~= math.huge and value % 1 == 0 then
+			local copper = value * 10000
+			if copper ~= math.huge then
+				return copper
+			end
+		end
+		return nil, 'format'
+	end
+	if type(value) ~= 'string' then
+		return nil, 'format'
+	end
+	local str = value:match('^%s*(.-)%s*$'):lower()
+	if str == '' then
+		return nil, 'format'
+	end
+	if str:match('^%d+$') then
+		local copper = tonumber(str) * 10000
+		if copper == math.huge then
+			return nil, 'format'
+		end
+		return copper
+	end
+	local pos, g, s, c = 1, 0, 0, 0
+	local digits, next_pos
+	digits, next_pos = str:match('^(%d+)g *()', pos)
+	if digits then
+		g, pos = tonumber(digits), next_pos
+	end
+	digits, next_pos = str:match('^(%d+)s *()', pos)
+	if digits then
+		s, pos = tonumber(digits), next_pos
+	end
+	digits, next_pos = str:match('^(%d+)c()', pos)
+	if digits then
+		c, pos = tonumber(digits), next_pos
+	end
+	if pos ~= #str + 1 then
+		return nil, 'format'
+	end
+	-- 100 copper is 1 silver and 100 silver is 1 gold, so only 0-99 are valid for silver and copper.
+	if s >= 100 or c >= 100 then
+		return nil, 'range'
+	end
+	local copper = g * 10000 + s * 100 + c
+	if copper == math.huge then
+		return nil, 'format'
+	end
+	return copper
+end
+
 local auto_states = {
 	always = true,
 	group = true, -- Secretly "Always" shh
@@ -1406,6 +1460,7 @@ function XLootFrame:Update(no_snap, is_refresh, game_autoloot)
 	for k,v in pairs(opt.autoloots) do
 		auto[k] = auto_states[v]
 	end
+	local min_price = auto.value and XLootFrame.ParseAutolootPrice(opt.autoloot_value_minprice)
 
 	local max_quality, max_width, our_slot, slot, need_refresh, retried = 0, 0, 0
 	for slot = 1, numloot do
@@ -1470,8 +1525,9 @@ function XLootFrame:Update(no_snap, is_refresh, game_autoloot)
 						and (slotData.quality or 0) >= opt.autoloot_gear_quality
 						and (C_Item.GetDetailedItemLevelInfo(slotData.link) or slotData.level or 0) >= opt.autoloot_gear_minlevel)
 					or (auto.value
+						and min_price
 						and slotData.sellPrice and slotData.sellPrice > 0
-						and slotData.sellPrice * quantity >= opt.autoloot_value_minprice * 10000)
+						and slotData.sellPrice * quantity >= min_price)
 				then
 					if not bag_slots then
 						bag_slots = wipe(_bag_slots)
