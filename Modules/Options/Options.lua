@@ -582,7 +582,21 @@ function addon:OnEnable()
 				{ "autoloot_gear_quality", item_qualities },
 				{ "autoloot_gear_minlevel", "range", 0, 1000, 5 },
 				{ "autoloot_value", when_group, "autoloots", "value" },
-				{ "autoloot_value_minprice", "range", 0, 100000, 1, 0, 1000, 50 },
+				{ "autoloot_value_minprice", "input",
+					get = function(info)
+						local value = get(info)
+						return value == nil and "" or tostring(value)
+					end,
+					set = function(info, v)
+						set(info, type(v) == "string" and v:match("^%s*(.-)%s*$"):lower() or v)
+					end,
+					validate = function(_, v)
+						local copper, err = XLootFrame.ParseAutolootPrice(v)
+						if copper then
+							return true
+						end
+						return err == "range" and L.Frame.autoloot_value_minprice_range_error or L.Frame.autoloot_value_minprice_error
+					end },
 				{ "autoloot_quality", when_group, "autoloots", "quality" },
 				{ "autoloot_quality_min", item_qualities },
 				{ "autoloot_all", when_group, "autoloots", "all" },
